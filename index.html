@@ -795,9 +795,13 @@
             return days.length ? days[Math.floor(days.length / 2)] : 10;
         }
 
-        // הזרקת שכר משוער משעון הנוכחות לחודש העוקב (עד שהמשכורת האמיתית מופיעה בבנק)
+        // שכר מהמחשבון נטו של שעון הנוכחות – תמיד בלייב.
+        // בחודש שיש לו תוצאה במחשבון, היא מחליפה את שורת המשכורת מהגיליון/הבנק (השורה נשמרת בצד ולא נספרת).
+        // בחודש בלי נתונים במחשבון – נשארת המשכורת מהגיליון.
+        let salaryRowsReplacedByCalc = [];
         function injectLiveSalary() {
-            allTransactions = allTransactions.filter(tx => !tx.isEstimatedSalary);
+            allTransactions = allTransactions.filter(tx => !tx.isEstimatedSalary).concat(salaryRowsReplacedByCalc);
+            salaryRowsReplacedByCalc = [];
             const payDay = detectSalaryDay();
             const now = new Date();
             const startKey = (now.getFullYear() * 12 + (now.getMonth() + 1)) - 6;
@@ -810,17 +814,19 @@
                 let workYear = payYear;
                 if (workMonth < 1) { workMonth = 12; workYear--; }
 
-                const hasConfirmedSalary = allTransactions.some(tx =>
-                    tx.month === payMonth && tx.year === payYear && tx.type === 'הכנסה' && !tx.isEstimatedSalary && isSalaryTx(tx));
-                if (hasConfirmedSalary) continue;
-
                 const netSalary = getWorkAppSalary(workYear, workMonth);
                 if (netSalary > 0) {
+                    const sheetSalary = allTransactions.filter(tx =>
+                        tx.month === payMonth && tx.year === payYear && tx.type === 'הכנסה' && !tx.isEstimatedSalary && isSalaryTx(tx));
+                    if (sheetSalary.length) {
+                        salaryRowsReplacedByCalc.push(...sheetSalary);
+                        allTransactions = allTransactions.filter(tx => !sheetSalary.includes(tx));
+                    }
                     allTransactions.push({
                         id: `live-salary-${payYear}-${payMonth}`,
                         dateStr: `${String(payDay).padStart(2, '0')}.${String(payMonth).padStart(2, '0')}.${String(payYear).slice(-2)}`,
                         rawBusiness: 'משכורת - דינמיקה',
-                        displayBusiness: 'משכורת (משוערת משעות עבודה)',
+                        displayBusiness: 'משכורת (לפי המחשבון נטו)',
                         suffix: '', month: payMonth, year: payYear, amount: netSalary,
                         type: 'הכנסה', method: 'העברה בנקאית',
                         isEstimatedSalary: true,
@@ -1032,7 +1038,7 @@
             const parts = [];
             if (sum.savings > 0) parts.push(`אחרי ${fmtMoney(sum.savings)} לחיסכון`);
             if (sum.incomeEstimated) parts.push(`לפי הכנסה ממוצעת של ${fmtMoney(sum.base)}`);
-            else if (s.estSalary) parts.push('משכורת משוערת משעות העבודה');
+            else if (s.estSalary) parts.push('משכורת לפי המחשבון נטו');
             sub.innerText = parts.join(' · ') || 'בלי יעד חיסכון';
 
             price.innerHTML = priceHtml(sum.free);
@@ -1200,7 +1206,7 @@
             const m = (tx.displayBusiness || '').match(/\((\d+)\/(\d+)\)\s*$/);
             if (tx.type === 'תשלומים') c += ` <span class="chip chip-ink">תשלום ${m ? `${m[1]}/${m[2]}` : ''}</span>`;
             if (tx.isRecurring) c += ` <span class="chip">הערכה קבועה</span>`;
-            if (tx.isEstimatedSalary) c += ` <span class="chip chip-line">משוער משעות</span>`;
+            if (tx.isEstimatedSalary) c += ` <span class="chip chip-line">מחשבון נטו</span>`;
             return c;
         }
 
