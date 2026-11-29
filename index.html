@@ -629,6 +629,12 @@
                     suffix = suffixMatch[0];
                     rawBusiness = rawBusiness.replace(suffix, '');
                 }
+                // סכום במטבע חוץ שהשרת מוסיף לשם ("ETHIOPIAN AIRLINES (901.11 USD)") – מוצג, אבל לא חלק משם העסק
+                const fxMatch = rawBusiness.match(/ \([\d.,]+ [A-Z]{3}\)$/);
+                if (fxMatch) {
+                    suffix = fxMatch[0] + suffix;
+                    rawBusiness = rawBusiness.slice(0, -fxMatch[0].length);
+                }
 
                 const amount = parseFloat(cols[2]) || 0;
                 const type = String(cols[3] || '').trim();
@@ -681,7 +687,7 @@
             });
         }
         function getTxAlias(tx) {
-            return (tx.displayBusiness || '').replace(/ \(\d+\/\d+\)\s*$/, '');
+            return (tx.displayBusiness || '').replace(/ \(\d+\/\d+\)\s*$/, '').replace(/ \([\d.,]+ [A-Z]{3}\)\s*$/, '');
         }
         function methodShortLabel(method) {
             if (method === 'אשראי') return 'אשראי';
