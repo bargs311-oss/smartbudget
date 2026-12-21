@@ -22,7 +22,7 @@
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
     <script src="cloud.js?v=3"></script>
     <script src="payroll.js?v=3"></script>
-    <script src="sb-ui.js?v=1"></script>
+    <script src="sb-ui.js?v=2"></script>
     <style>
         .lead { margin: 12px 16px 0; overflow: hidden; }
         .lead-top { padding: 12px 14px 0; }
@@ -105,13 +105,28 @@
         .orig-item { display: flex; align-items: center; gap: 8px; padding: 6px 14px; font-size: 14px; color: var(--ink-2); }
         .orig-item span { flex: 1; overflow-wrap: anywhere; }
 
+        .rail-btn.is-off { visibility: hidden; }
+        .details-tools { display: flex; gap: 8px; align-items: center; padding: 10px 16px; background: var(--label); border-bottom: 1px solid var(--line); }
+        .details-tools .icon-btn { width: 40px; height: 40px; }
+        .search-box { flex: 1; position: relative; display: block; }
+        .search-box > span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--ink-3); pointer-events: none; display: grid; }
+        .search-box svg { width: 16px; height: 16px; }
+        .search-box .input { min-height: 40px; padding: 6px 36px 6px 10px; font-size: 15px; background: var(--ground); border-color: transparent; }
+        .search-box .input:focus { background: var(--label); }
+        .hist-row { padding: 12px 14px; }
+        .hist-top { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; }
+        .hist-row .bar { height: 10px; margin: 8px 0 6px; background: var(--ground); }
+        .hist-row .row-sub { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+        .delta-up { color: var(--red-ink); font-weight: 700; }
+        .delta-down { color: var(--ok); font-weight: 700; }
+
     </style>
 </head>
 <body>
 
     <!-- רכבת עליונה -->
     <header class="rail" id="railDash">
-        <span aria-hidden="true"></span>
+        <button class="rail-btn is-off" id="todayBtn" onclick="goToToday()" aria-label="חזרה לחודש הנוכחי" title="חזרה לחודש הנוכחי" data-icon="today" tabindex="-1"></button>
         <div class="month-switch">
             <button class="rail-btn" onclick="changeMonth(-1)" aria-label="חודש קודם" data-icon="prev"></button>
             <b id="monthDisplay" aria-live="polite">טוען...</b>
@@ -188,7 +203,7 @@
                 </button>
                 <button class="row" onclick="openForecast()">
                     <span class="row-icon" data-icon="trend"></span>
-                    <span class="row-main"><span class="row-title">תחזית ותשלומים</span><span class="row-sub" id="forecastCardSub">חצי שנה קדימה ויתרות תשלומים</span></span>
+                    <span class="row-main"><span class="row-title">תחזית ותשלומים</span><span class="row-sub" id="forecastCardSub">חצי שנה קדימה ואחורה, ויתרות תשלומים</span></span>
                     <span data-icon="chevLeft"></span>
                 </button>
                 <a class="row" href="work.html">
@@ -256,6 +271,12 @@
     <div class="sheet" id="detailsSheet" role="dialog" aria-modal="true" aria-labelledby="detailsTitle" aria-hidden="true">
         <div class="sheet-panel">
             <div class="sheet-head"><div><h2 id="detailsTitle">פירוט</h2><p id="detailsSub"></p></div><button class="sheet-close" data-close-sheet aria-label="סגירה"></button></div>
+            <div class="details-tools">
+                <label class="search-box"><span data-icon="search"></span>
+                    <input type="search" id="detailsSearch" class="input" placeholder="חיפוש עסק או סכום" autocomplete="off" enterkeyhint="search" aria-label="חיפוש בעסקאות" oninput="setDetailsQuery(this.value)">
+                </label>
+                <button class="icon-btn" onclick="exportDetailsCsv()" aria-label="ייצוא לקובץ CSV" title="ייצוא לאקסל (CSV)" data-icon="download"></button>
+            </div>
             <div class="sheet-body" id="detailsBody"></div>
         </div>
     </div>
@@ -263,7 +284,7 @@
     <!-- גיליון: תחזית ותשלומים -->
     <div class="sheet" id="forecastModal" role="dialog" aria-modal="true" aria-labelledby="forecastTitle" aria-hidden="true">
         <div class="sheet-panel">
-            <div class="sheet-head"><div><h2 id="forecastTitle">תחזית ותשלומים</h2><p>חצי שנה קדימה, לפי מה שכבר ידוע</p></div><button class="sheet-close" data-close-sheet aria-label="סגירה"></button></div>
+            <div class="sheet-head"><div><h2 id="forecastTitle">תחזית ותשלומים</h2><p>חצי שנה קדימה וחצי שנה אחורה</p></div><button class="sheet-close" data-close-sheet aria-label="סגירה"></button></div>
             <div class="sheet-body" id="forecastBody"></div>
         </div>
     </div>
@@ -603,6 +624,47 @@
                 el.classList.remove('relabel'); void el.offsetWidth; el.classList.add('relabel');
             });
         }
+        window.changeMonth = changeMonth;
+
+        window.goToToday = function() {
+            const n = new Date();
+            const delta = (n.getFullYear() * 12 + n.getMonth() + 1) - viewKey();
+            if (delta) changeMonth(delta);
+        };
+        function updateTodayBtn() {
+            const b = document.getElementById('todayBtn');
+            const away = viewKey() !== nowMonthKey();
+            b.classList.toggle('is-off', !away);
+            b.tabIndex = away ? 0 : -1;
+            b.setAttribute('aria-hidden', away ? 'false' : 'true');
+        }
+
+        // מעבר חודש בהחלקה על הדאשבורד ובחיצי המקלדת.
+        // בעברית החודשים הבאים "משמאל": החלקת האצבע ימינה מביאה את החודש הבא, כמו כפתור החץ השמאלי.
+        (function bindMonthSwipe() {
+            const view = document.getElementById('dashboardView');
+            let sx = 0, sy = 0, tracking = false;
+            view.addEventListener('touchstart', e => {
+                if (e.touches.length !== 1 || e.target.closest('.sw-row, input, select, textarea')) { tracking = false; return; }
+                sx = e.touches[0].clientX; sy = e.touches[0].clientY; tracking = true;
+            }, { passive: true });
+            view.addEventListener('touchend', e => {
+                if (!tracking) return;
+                tracking = false;
+                const t = e.changedTouches[0];
+                const dx = t.clientX - sx, dy = t.clientY - sy;
+                if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2) return;
+                changeMonth(dx > 0 ? 1 : -1);
+            }, { passive: true });
+            document.addEventListener('keydown', e => {
+                if (document.querySelector('.sheet.open') || view.hidden) return;
+                if (e.target.closest && e.target.closest('input, select, textarea')) return;
+                if (e.altKey || e.ctrlKey || e.metaKey) return;
+                if (e.key === 'ArrowLeft') changeMonth(1);
+                else if (e.key === 'ArrowRight') changeMonth(-1);
+                else if (e.key === 'Home') goToToday();
+            });
+        })();
 
         // ==========================================
         //   עסקאות מהגיליון (דרך השרת, עם קוד גישה) + עותק מקומי לעבודה בלי רשת
@@ -1146,7 +1208,7 @@
             const sub = document.getElementById('forecastCardSub');
             if (!groups.length) {
                 wrap.hidden = true;
-                sub.innerText = 'חצי שנה קדימה ויתרות תשלומים';
+                sub.innerText = 'חצי שנה קדימה ואחורה, ויתרות תשלומים';
                 return;
             }
             const first = groups[0];
@@ -1169,6 +1231,7 @@
 
                 const key = viewKey();
                 document.getElementById('monthDisplay').innerText = `${monthNames[currentViewMonth - 1]} ${currentViewYear}`;
+                updateTodayBtn();
                 document.getElementById('dashboardView').classList.toggle('is-loading', !dataLoaded);
                 if (!dataLoaded) return;
 
@@ -1200,9 +1263,13 @@
         let openDetailsMode = null;
         const expandedGroups = new Set();
 
+        let detailsQuery = '';
+
         window.openDetails = function(mode) {
             openDetailsMode = mode;
             expandedGroups.clear();
+            detailsQuery = '';
+            document.getElementById('detailsSearch').value = '';
             renderDetails(mode);
             SBUI.openSheet('detailsSheet');
         };
@@ -1240,19 +1307,69 @@
             </li>`;
         }
 
+        // חיפוש: לפי שם העסק (כינוי או השם מהבנק), קטגוריה או סכום ("120" מוצא גם 120.50)
+        function txMatchesQuery(tx, q) {
+            if (!q) return true;
+            const m = aliasIndex[getTxAlias(tx)];
+            const hay = [tx.displayBusiness, tx.rawBusiness, txDetailLabel(tx), m ? m.main + ' ' + m.sub : '', tx.method]
+                .join(' ').toLowerCase();
+            if (hay.includes(q)) return true;
+            const num = q.replace(/[₪,\s]/g, '');
+            return /^\d+(\.\d+)?$/.test(num) && String(tx.amount).startsWith(num);
+        }
+        window.setDetailsQuery = function(v) {
+            detailsQuery = String(v || '').trim().toLowerCase();
+            if (openDetailsMode) renderDetails(openDetailsMode);
+        };
+
+        function detailsTxs(mode) {
+            const key = viewKey();
+            const inMonth = tx => tx.year * 12 + tx.month === key;
+            if (mode === 'income') return allTransactions.filter(tx => inMonth(tx) && tx.type === 'הכנסה');
+            if (mode === 'all') return allTransactions.filter(tx => inMonth(tx) && tx.type !== 'הכנסה');
+            return allTransactions.filter(tx => inMonth(tx) && txBucket(tx) === mode);
+        }
+
+        function csvCell(v) {
+            const t = String(v == null ? '' : v);
+            return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+        }
+        window.exportDetailsCsv = function() {
+            const mode = openDetailsMode || 'all';
+            const txs = detailsTxs(mode).filter(tx => txMatchesQuery(tx, detailsQuery))
+                .sort((a, b) => (txDateObj(a) || 0) - (txDateObj(b) || 0));
+            if (!txs.length) { toast('אין עסקאות לייצוא'); return; }
+            const head = ['תאריך', 'שם העסק בבנק', 'כינוי', 'קטגוריה', 'תת-קטגוריה', 'סל', 'אמצעי תשלום', 'סוג', 'סכום'];
+            const rows = txs.map(tx => {
+                const m = aliasIndex[getTxAlias(tx)];
+                const b = txBucket(tx);
+                const note = tx.isRecurring ? ' (הערכה קבועה)' : (tx.isEstimatedSalary ? ' (מחשבון נטו)' : '');
+                return [tx.dateStr, (tx.rawBusiness || '') + (tx.suffix || ''), getTxAlias(tx), m ? m.main : '', m ? m.sub : '',
+                    BUCKET_LABELS[b] || '', tx.method || '', (tx.type || '') + note, (Number(tx.amount) || 0).toFixed(2)];
+            });
+            const csv = '\ufeff' + [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n');
+            // שם קובץ באנגלית: חלק מהדפדפנים מחליפים שם עם עברית ב-"download"
+            const modeName = { all: 'expenses' }[mode] || mode;
+            SBUI.download(`smartbudget-${viewMonthKeyStr()}-${modeName}.csv`, csv, 'text/csv;charset=utf-8');
+            toast(`יוצאו ${txs.length} עסקאות`);
+        };
+
         function renderDetails(mode) {
             const key = viewKey();
             const per = periodInfo(key);
             const st = statsByKey[key] || emptyStats();
-            const inMonth = tx => tx.year * 12 + tx.month === key;
-            let txs, title, color = null;
-            if (mode === 'income') { txs = allTransactions.filter(tx => inMonth(tx) && tx.type === 'הכנסה'); title = 'הכנסות'; }
-            else if (mode === 'all') { txs = allTransactions.filter(tx => inMonth(tx) && tx.type !== 'הכנסה'); title = 'כל ההוצאות'; }
-            else { txs = allTransactions.filter(tx => inMonth(tx) && txBucket(tx) === mode); title = BUCKETS[mode].name; color = BUCKETS[mode].color; }
+            let title, color = null;
+            if (mode === 'income') title = 'הכנסות';
+            else if (mode === 'all') title = 'כל ההוצאות';
+            else { title = BUCKETS[mode].name; color = BUCKETS[mode].color; }
+            const monthTxs = detailsTxs(mode);
+            const q = detailsQuery;
+            const txs = q ? monthTxs.filter(tx => txMatchesQuery(tx, q)) : monthTxs;
             const total = txs.reduce((a, t) => a + t.amount, 0);
 
             document.getElementById('detailsTitle').innerText = title;
-            document.getElementById('detailsSub').innerText = `${monthNames[currentViewMonth - 1]} ${currentViewYear} · ${txs.length} רישומים`;
+            document.getElementById('detailsSub').innerText = `${monthNames[currentViewMonth - 1]} ${currentViewYear} · ` +
+                (q ? `${txs.length} מתוך ${monthTxs.length} רישומים` : `${txs.length} רישומים`);
 
             let html = '';
             // תווית ראשית
@@ -1268,10 +1385,15 @@
                 unitL = usual > 0 ? `רגיל: <b class="num">${fmtMoney(usual)}</b> בחודש` : 'אין עדיין חודשים להשוואה';
                 unitR = mode === 'committed' ? `${st.instDeals.size} בתשלומים` : (per.state === 'future' ? 'צפי' : `ליום: <b class="num">${fmtMoney(total / Math.max(1, per.elapsed || 1))}</b>`);
             }
+            if (q) {
+                const monthTotal = monthTxs.reduce((a, t) => a + t.amount, 0);
+                unitL = `${txs.length} עסקאות`;
+                unitR = monthTotal > 0 ? `<b class="num">${Math.round(total / monthTotal * 100)}%</b> מתוך ${fmtMoney(monthTotal)}` : '';
+            }
             const hint = (mode in BUCKETS) ? bucketHint(mode) : (mode === 'income' ? 'כל מה שנכנס לחשבון החודש' : 'כל הסלים יחד');
             html += `
             <section class="label detail-head">
-                <div class="lead-top"><div style="font-weight:700;display:flex;gap:6px;align-items:center;">${color ? `<span class="sw" style="background:${color}"></span>` : ''}${mode === 'income' ? 'סה״כ נכנס' : 'סה״כ החודש'}</div><p class="lead-sub">${escHtml(hint)}</p></div>
+                <div class="lead-top"><div style="font-weight:700;display:flex;gap:6px;align-items:center;">${color ? `<span class="sw" style="background:${color}"></span>` : ''}${q ? 'סה״כ בתוצאות החיפוש' : (mode === 'income' ? 'סה״כ נכנס' : 'סה״כ החודש')}</div><p class="lead-sub">${escHtml(hint)}</p></div>
                 <div class="price">${priceHtml(total)}</div>
                 <div class="unit-row"><span>${unitL}</span><span>${unitR}</span></div>
             </section>`;
@@ -1299,7 +1421,7 @@
                         const avg = (monthlyDataCache.pastSub[k] || 0) / (monthlyDataCache.pastCount || 1);
                         const gid = 'cat-' + i;
                         const gkey = 'cat:' + k;
-                        const open = expandedGroups.has(gkey);
+                        const open = !!q || expandedGroups.has(gkey);
                         const list = bySubTx[k].slice().sort((a, b) => b.amount - a.amount);
                         html += `
                         <li>
@@ -1318,7 +1440,7 @@
             // עסקאות לפי עסק
             html += `<h3 class="section-sub" style="margin-top:16px;">${mode === 'income' ? 'מקורות' : 'עסקאות'} <span>החלקה ימינה לעריכה או מחיקה</span></h3>`;
             if (!txs.length) {
-                html += `<div class="list"><p class="empty">${mode === 'income' ? 'עוד לא נכנסה הכנסה בחודש הזה.' : 'אין הוצאות בסל הזה החודש.'}</p></div>`;
+                html += `<div class="list"><p class="empty">${q ? `לא נמצאו עסקאות עבור "${escHtml(detailsQuery)}".` : (mode === 'income' ? 'עוד לא נכנסה הכנסה בחודש הזה.' : 'אין הוצאות בסל הזה החודש.')}</p></div>`;
             } else {
                 const grouped = {};
                 txs.forEach(tx => {
@@ -1335,7 +1457,7 @@
                     const hasDetail = g.txs.some(tx => txDetailLabel(tx));
                     if (g.txs.length === 1 && !hasDetail) { html += txRowHtml(g.txs[0]); return; }
                     const gid = 'grp-' + i;
-                    const open = expandedGroups.has(name);
+                    const open = !!q || expandedGroups.has(name);
                     // מה כלול בקבוצה (למשל "iCloud · ביטוח שעון Apple")
                     const parts = hasDetail ? [...new Set(g.txs.map(tx => txDetailLabel(tx)).filter(Boolean))].join(' · ') : '';
                     const sub = parts ? escHtml(parts) : `${g.txs.length} רישומים`;
@@ -2011,6 +2133,33 @@
                     </div></div>`;
             }
             html += `</div>`;
+
+            // 6 חודשים אחורה: כמה הוצאתי מול כמה נכנס, ושינוי מהחודש הקודם
+            const past = [];
+            for (let k = nk - 1; k >= nk - 6; k--) if (statsByKey[k] && (statsByKey[k].total > 0 || statsByKey[k].income > 0)) past.push(k);
+            if (past.length) {
+                const maxOut = Math.max(1, ...past.map(k => Math.max(statsByKey[k].total, statsByKey[k].income)));
+                const avgSpent = past.reduce((a, k) => a + statsByKey[k].total, 0) / past.length;
+                const avgFree = past.reduce((a, k) => a + monthSummary(k).free, 0) / past.length;
+                html += `<h3 class="section-sub" style="margin-top:16px;">${past.length} חודשים אחורה <span>הוצאות מול הכנסה</span></h3><div class="list">`;
+                past.forEach(k => {
+                    const s = statsByKey[k];
+                    const sum = monthSummary(k);
+                    const prev = statsByKey[k - 1];
+                    let delta = '';
+                    if (prev && prev.total > 0) {
+                        const d = s.total - prev.total;
+                        const pct = Math.round(Math.abs(d) / prev.total * 100);
+                        if (pct >= 1) delta = `<span class="${d > 0 ? 'delta-up' : 'delta-down'}">${d > 0 ? '▲' : '▼'} ${pct}%</span> מהחודש שלפני`;
+                    }
+                    html += `<div class="hist-row">
+                        <div class="hist-top"><span>${escHtml(keyLabel(k))}</span><span class="num">${fmtMoney(s.total)}</span></div>
+                        <div class="bar">${BUCKET_ORDER.map(b => s.spent[b] > 0 ? `<i style="width:${(s.spent[b] / maxOut * 100).toFixed(2)}%;background:${BUCKETS[b].color}"></i>` : '').join('')}</div>
+                        <div class="row-sub"><span>נכנס ${fmtMoney(s.income)} · ${sum.free >= 0 ? 'נשאר' : 'חריגה'} <span class="num ${sum.free < 0 ? 'amt-over' : ''}">${fmtMoney(Math.abs(sum.free))}</span></span><span>${delta}</span></div>
+                    </div>`;
+                });
+                html += `</div><p class="sheet-note" style="margin-top:12px;">ממוצע: ${fmtMoney(avgSpent)} הוצאות בחודש · ${avgFree >= 0 ? 'נשאר' : 'חריגה של'} ${fmtMoney(Math.abs(avgFree))} בחודש אחרי חיסכון.</p>`;
+            }
 
             // תשלומים פעילים
             html += `<h3 class="section-sub" style="margin-top:16px;">תשלומים פעילים</h3>`;
